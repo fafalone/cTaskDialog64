@@ -372,7 +372,11 @@ Private Const useropt_no_force_comctl6 As Boolean = False 'Don't use activation 
 '********************************************************************************
 
 #If TWINBASIC = 0 Then
-Private Const vbNullPtr As Long = 0
+#If VBA7 Then
+Private Const vbNullPtr As LongPtr = 0    
+#Else
+Private Const vbNullPtr As Long = 0     
+#End If
 #End If
 
 Private Const WM_USER = &H400&
