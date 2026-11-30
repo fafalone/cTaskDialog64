@@ -443,7 +443,8 @@ Private Declare PtrSafe Function ShellExecuteW Lib "shell32.dll" (ByVal hWnd As 
         .Content = "If you want to exclude an Artists name from the search:"
         .Flags = TDF_VERIFICATION_FLAG_CHECKED Or TDF_COMBO_BOX 'Or TDF_INPUT_BOX
     '    .InputAlign = TDIBA_Footer
-        .AddCustomButton 100, "Continue"
+        .AddCustomButton 100, "Clear"
+        .SetButtonHold(100)
         .CommonButtons = TDCBF_CANCEL_BUTTON
         .IconMain = TD_SHIELD_ICON
         .Title = "cTaskDialog Project"
@@ -1680,6 +1681,15 @@ Private Declare PtrSafe Function ShellExecuteW Lib "shell32.dll" (ByVal hWnd As 
             TaskDialogPW.InputPasswordChar = 0
         Else
             TaskDialogPW.InputPasswordChar = 9679
+        End If
+    End Sub
+    Private Declare PtrSafe Function SendMessageW Lib "user32" (ByVal hWnd As LongPtr, ByVal wMsg As Long, ByVal wParam As LongPtr, lParam As Any) As LongPtr
+    Private Const CB_RESETCONTENT = &H14B
+    Private Sub TaskDialog3_ButtonClick(ByVal ButtonID As Long) Handles TaskDialog3.ButtonClick
+        If ButtonID = 100 Then
+            ' Debug.Print "hwndcbo=" & TaskDialog3.hWndCombo
+            ' SendMessageW TaskDialog3.hWndCombo, CB_RESETCONTENT, 0, ByVal vbNullPtr
+            TaskDialog3.ComboDeleteItem(1)
         End If
     End Sub
 
