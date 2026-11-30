@@ -1,10 +1,20 @@
 # cTaskDialog
-### Current Version: v1.8.1 Universal Compatibility Version
+### Current Version: v1.9 Universal Compatibility Version
 
 **Quick Start:** Add cTaskDialog.cls and mTDHelper.bas to your project-- these are the only two required files for your code.
 
 
 cTaskDialog :: A complete class wrapper for `TaskDialogIndirect`, with additional custom features, universally compatible with VB6/VBA7/twinBASIC x86/x64
+
+
+**Update (v1.9.0, 30 November 2026):**
+- Bug fix: ComboClearItems followed by ComboAddItem would drop the
+   first added item if called after the dialog was shown/navigated.
+
+from Version 1.8.2 (limited release)
+- Add ComboClearItems, ComboDeleteItem
+- Bug fix for additional whitespace and positioning issue of
+  custom controls in main area.
 
 **Update (v1.8.1, 30 Oct 2026):**
 - Bug fix for custom controls disappearing if the same dialog is
