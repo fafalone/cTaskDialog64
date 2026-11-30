@@ -14,7 +14,7 @@ Attribute VB_Exposed = False
 Option Explicit
 
 '************************************************************
-'cTaskDialog v1.8.1 Universal Compatibility Version
+'cTaskDialog v1.9 Universal Compatibility Version
 'by Jon Johnson (aka fafalone)
 'fafalone@gmail.com
 '
@@ -22,7 +22,7 @@ Option Explicit
 '
 'https://www.vbforums.com/showthread.php?777021
 '
-'Released 30 October 2026
+'Released 30 November 2026
 '************************************************************
 '
 '
@@ -30,7 +30,8 @@ Option Explicit
 '
 'Code may be modified, reused, republished.. anything as long as credit is given
 '
-'Some enums and declarations originally written by Randy Birch at VBNet and Julius Laslo at vb@rchiv
+'Some enums and declarations originally written by Randy Birch at VBNet and 
+'Julius Laslo at vb@rchiv
 '
 'This version is compatible with VB6, VBA6, VBA7 32/64bit, and twinBASIC 32/64bit.
 '*********************************
@@ -56,7 +57,14 @@ Option Explicit
 '*************************************************
 'VERSION HISTORY
 '
+'Version 1.9.0
+'- Bug fix: ComboClearItems followed by ComboAddItem would drop the
+'   first added item if called after the dialog was shown/navigated.
 '
+'Version 1.8.2 (unreleased)
+'- Add ComboClearItems, ComboDeleteItem
+'- Bug fix for additional whitespace and positioning issue of
+'  custom controls in main area.
 'Version 1.8.1
 '- Bug fix for custom controls disappearing if the same dialog is
 '  loaded twice in a multipage dialog. Note: Matching the behavior 
@@ -363,7 +371,9 @@ Private Const useropt_dbg_IncludeDateTime As Boolean = True
 Private Const useropt_no_force_comctl6 As Boolean = False 'Don't use activation context API
 '********************************************************************************
 
-
+#If TWINBASIC = 0 Then
+Private Const vbNullPtr As LongPtr = 0
+#End If
 
 Private Const WM_USER = &H400&
 Private Const S_OK = 0
@@ -408,7 +418,11 @@ Private Const ES_PASSWORD As Long = &H20
 Private Const BS_SPLITBUTTON As Long = &HC
 Private Const CBN_SELCHANGE = 1
 Private Const CBN_DROPDOWN = 7
+Private Const CB_ERR  = (-1)
 Private Const CB_SETDROPPEDWIDTH = &H160
+Private Const CB_RESETCONTENT = &H14B
+Private Const CB_DELETESTRING = &H144
+Private Const CBEM_DELETEITEM = CB_DELETESTRING
 Private Const EN_CHANGE = &H300
 Private Const EN_UPDATE = &H400
 Private Const BCN_FIRST As Long = -1250
@@ -731,28 +745,28 @@ End Type
 Private Const INVALID_HANDLE_VALUE = -1&
 
 Public Enum TDICONS
-    TD_WARNING_ICON = -1          'exclamation point in a yellow 'yield' triangle (same image as IDI_EXCLAMATION)
-    TD_ERROR_ICON = -2            'round red circle containg 'X' (same as IDI_HAND)
-    TD_INFORMATION_ICON = -3      'round blue circle containing 'i' (same image as IDI_ASTERISK)
-    TD_SHIELD_ICON = -4           'Vista's security shield
+    TD_WARNING_ICON = &HFFFF&            'exclamation point in a yellow 'yield' triangle (same image as IDI_EXCLAMATION)
+    TD_ERROR_ICON = &HFFFE&              'round red circle containg 'X' (same as IDI_HAND)
+    TD_INFORMATION_ICON = &HFFFD&        'round blue circle containing 'i' (same image as IDI_ASTERISK)
+    TD_SHIELD_ICON = &HFFFC&             'Vista's security shield
+    TD_SHIELD_GRADIENT_ICON = &HFFFB&    'same image as TD_SHIELD_ICON; main message text on gradient blue background
+    TD_SHIELD_WARNING_ICON = &HFFFFA&     'exclamation point in yellow Shield shape; main message text on gradient orange background
+    TD_SHIELD_ERROR_ICON = &HFFF9&       'X contained within Shield shape; main message text on gradient red background
+    TD_SHIELD_OK_ICON = &HFFF8&          'Shield shape containing green checkmark; main message text on gradient green background
+    TD_SHIELD_GRAY_ICON = &HFFF7&        'same image as TD_SHIELD_ICON; main message text on medium gray background
+    TD_NO_ICON = 0                       'no icon; text on white background
     IDI_APPLICATION = 32512&
-    IDI_ERROR = 32513&            'miniature picture of an application window
-    IDI_QUESTION = 32514&         'round blue circle containing '?'
+    IDI_ERROR = 32513&                   'miniature picture of an application window
+    IDI_QUESTION = 32514&                'round blue circle containing '?'
     IDI_WINLOGO = 32517&
-    TD_SHIELD_GRADIENT_ICON = -5  'same image as TD_SHIELD_ICON; main message text on gradient blue background
-    TD_SHIELD_WARNING_ICON = -6   'exclamation point in yellow Shield shape; main message text on gradient orange background
-    TD_SHIELD_ERROR_ICON = -7     'X contained within Shield shape; main message text on gradient red background
-    TD_SHIELD_OK_ICON = -8        'Shield shape containing green checkmark; main message text on gradient green background
-    TD_SHIELD_GRAY_ICON = -9      'same image as TD_SHIELD_ICON; main message text on medium gray background
-    TD_NO_ICON = 0                'no icon; text on white background
 End Enum
 
 'taskdialog common button flags
 Public Enum TASKDIALOG_COMMON_BUTTON_FLAGS
-    TDCBF_OK_BUTTON = &H1&      'return value 1 (IDOK)
-    TDCBF_YES_BUTTON = &H2&     'return value 6 (IDYES)
-    TDCBF_NO_BUTTON = &H4&      'return value 7 (IDNO)
-    TDCBF_CANCEL_BUTTON = &H8&  'return value 2 (IDCANCEL)
+    TDCBF_OK_BUTTON = &H1&       'return value 1 (IDOK)
+    TDCBF_YES_BUTTON = &H2&      'return value 6 (IDYES)
+    TDCBF_NO_BUTTON = &H4&       'return value 7 (IDNO)
+    TDCBF_CANCEL_BUTTON = &H8&   'return value 2 (IDCANCEL)
     TDCBF_RETRY_BUTTON = &H10&   'return value 4 (IDRETRY)
     TDCBF_CLOSE_BUTTON = &H20&   'return value 8 (IDCLOSE)
     
@@ -1190,6 +1204,8 @@ Private nSplitButtonID As Long
 Private m_sTitle As String
 Private m_sMainInstr As String
 Private m_sContent As String
+Private m_sContentBase As String     'm_sContent as set through .Content, before ShowDialog adds line breaks for a content-area control
+Private m_bContentPadding As Boolean 'TDN_EXPANDO_BUTTON_CLICKED is taking those line breaks off or putting them back
 Private m_sFooter As String
 Private m_sExpandedInfo As String
 Private m_sExpControl As String
@@ -1511,6 +1527,7 @@ Select Case uNotification
                 GetClientRect m_TDhWnd, t2
                 lLastCY = t2.Bottom
                 DebugAppend "Set lLastCY=" & t2.Bottom
+                m_bContentPadding = True 'these .Content calls only move the line breaks
                 If wParam Then
                     DebugAppend "Expando wParam 1; nba=" & nBreaksAdded
                     If nBreaksAdded = 1 Then
@@ -1538,6 +1555,7 @@ Select Case uNotification
                         End If
                     End If
                 End If
+                m_bContentPadding = False
                 bReposTrigger = True
             End If
         End If
@@ -1714,7 +1732,7 @@ If m_TDhWnd <> 0& Then
         Call SendMessageW(m_TDhWnd, TDM_UPDATE_ICON, TDIE_ICON_MAIN, ByVal m_Icon)
     Else
         Dim dwIcon As Long
-        dwIcon = tdMakeIntResource(CLng(m_Icon))
+        dwIcon = CLng(m_Icon)
         Call SendMessageW(m_TDhWnd, TDM_UPDATE_ICON, TDIE_ICON_MAIN, ByVal dwIcon)
     End If
     'Sometimes the icon wasn't redrawing, repainting the window fixed it
@@ -1753,6 +1771,7 @@ If (uTDC.dwFlags And TDF_INPUT_BOX) Then
         End If
     End If
 End If
+If m_bContentPadding = False Then m_sContentBase = m_sContent
 uTDC.pszContent = StrPtr(m_sContent)
 If m_TDhWnd <> 0& Then
     Call SendMessageW(m_TDhWnd, TDM_UPDATE_ELEMENT_TEXT, TDE_CONTENT, ByVal StrPtr(m_sContent))
@@ -2283,7 +2302,7 @@ If m_TDhWnd <> 0& Then
         Call SendMessageW(m_TDhWnd, TDM_UPDATE_ICON, TDIE_ICON_FOOTER, ByVal m_IconFooter)
     Else
         Dim dwIcon As Long
-        dwIcon = tdMakeIntResource(CLng(m_IconFooter))
+        dwIcon = CLng(m_IconFooter)
         Call SendMessageW(m_TDhWnd, TDM_UPDATE_ICON, TDIE_ICON_FOOTER, ByVal dwIcon)
     End If
     'Sometimes the icon wasn't redrawing, repainting the window fixed it
@@ -2368,6 +2387,7 @@ If aComboItems(0).sText = "" Then
     aComboItems(0).iOverlay = iOverlay
     aComboItems(0).lpData = lParam
     nComboNewIndex = 0
+    If hCombo Then CBX_InsertItem hCombo, sText, iImage, iOverlay, lParam
     Exit Sub
 End If
 ReDim Preserve aComboItems(UBound(aComboItems) + 1)
@@ -2380,6 +2400,81 @@ If hCombo Then
     CBX_InsertItem hCombo, sText, iImage, iOverlay, lParam
 End If
 End Sub
+
+Public Sub ComboClearItems()
+    ReDim aComboItems(0)
+    If hWndCombo Then SendMessageW hWndCombo, CB_RESETCONTENT, 0, ByVal vbNullPtr
+End Sub
+
+Public Function ComboDeleteItem(ByVal item As LongPtr, Optional ByVal bIsLParam As Boolean = False) As Long
+Dim i As Long
+Dim nIndex As Long
+
+ComboDeleteItem = -1
+
+If bIsLParam Then
+    nIndex = -1
+    For i = 0 To UBound(aComboItems)
+        If aComboItems(i).lpData = item Then
+            nIndex = i
+            Exit For
+        End If
+    Next
+    If nIndex = -1 Then Exit Function
+Else
+    If item < 0 Or item > UBound(aComboItems) Then Exit Function
+    nIndex = CLng(item)
+End If
+
+If hWndCombo Then
+    If SendMessageW(hWndCombo, CBEM_DELETEITEM, nIndex, ByVal vbNullPtr) = CB_ERR Then Exit Function
+End If
+
+For i = nIndex To UBound(aComboItems) - 1
+    aComboItems(i) = aComboItems(i + 1)
+Next
+
+If UBound(aComboItems) > 0 Then
+    ReDim Preserve aComboItems(UBound(aComboItems) - 1)
+Else
+    ReDim aComboItems(0)
+    aComboItems(0).sText = ""
+End If
+
+If nComboNewIndex >= nIndex Then
+    nComboNewIndex = nComboNewIndex - 1
+End If
+
+ComboDeleteItem = nIndex
+End Function
+Private Function CBX_InsertItem(hCB As LongPtr, sText As String, Optional iImage As Long = -1, Optional iOverlay As Long = -1, Optional lParam As LongPtr = 0, Optional iItem As Long = -1) As Long
+'DebugAppend "CBX_InsertItem " & sText & ", " & iImage
+Dim cbxi As COMBOBOXEXITEMW
+
+With cbxi
+    .Mask = CBEIF_TEXT Or CBEIF_LPARAM Or CBEIF_IMAGE Or CBEIF_SELECTEDIMAGE Or CBEIF_INDENT Or CBEIF_LPARAM
+    .cchTextMax = Len(sText)
+    .pszText = StrPtr(sText)
+    .iItem = iItem
+    .iImage = iImage
+    .iSelectedImage = iImage
+    .iOverlay = iOverlay
+    .lParam = lParam
+End With
+CBX_InsertItem = CLng(SendMessageW(hCB, CBEM_INSERTITEMW, 0, cbxi))
+End Function
+Private Function GetComboTextW(hEdit As LongPtr) As String
+Dim bytS() As Byte
+Dim ch As Long
+ch = CLng(SendMessageW(hEdit, WM_GETTEXTLENGTH, 0, ByVal 0&) * 2 + 1)
+ReDim Preserve bytS(ch)
+ch = CLng(SendMessageW(hEdit, WM_GETTEXT, ch, ByVal VarPtr(bytS(0)))) * 2 - 1
+If ch >= 0 Then
+    ReDim Preserve bytS(ch)
+End If
+GetComboTextW = CStr(bytS)
+
+End Function
 Public Sub zzComboGetItemData(lMax As Long, sText() As String, iImage() As Long, iOverlay() As Long)
 Attribute zzComboGetItemData.VB_MemberFlags = "40"
 Dim nct As Long
@@ -2451,7 +2546,7 @@ If sMainText <> "" Then pszMain = StrPtr(sMainText)
 If sMessage <> "" Then pszContent = StrPtr(sMessage)
 
 If dwIco Then
-   dwIcon = tdMakeIntResource(dwIco)
+   dwIcon = dwIco
 End If
 If hActCtx <> INVALID_HANDLE_VALUE Then 'we need to activate comctl32.dll 6.0
     Dim lActCtxCookie As LongPtr
@@ -2495,6 +2590,10 @@ If m_sFooter = "$input" Then
     bEditFooter = True
     m_sFooter = " "
     uTDC.pszFooter = StrPtr(m_sFooter)
+End If
+If m_sContent <> m_sContentBase Then 'shown before: start from .Content again, not from the line breaks added last time
+    m_sContent = m_sContentBase
+    uTDC.pszContent = StrPtr(m_sContent)
 End If
 If ((uTDC.dwFlags And TDF_INPUT_BOX) And (nInputAlign = TDIBA_Content)) Or _
    ((uTDC.dwFlags And TDF_COMBO_BOX) And (nComboAlign = TDIBA_Content)) Or _
@@ -2560,12 +2659,12 @@ End If
 If (uTDC.dwFlags And TDF_USE_HICON_MAIN) Then
     uTDC.pszMainIcon = m_Icon
 Else
-    uTDC.pszMainIcon = tdMakeIntResource(CLng(m_Icon))
+    uTDC.pszMainIcon = CLng(m_Icon)
 End If
 If (uTDC.dwFlags And TDF_USE_HICON_FOOTER) Then
     uTDC.pszFooterIcon = m_IconFooter
 Else
-    uTDC.pszFooterIcon = tdMakeIntResource(CLng(m_IconFooter))
+    uTDC.pszFooterIcon = CLng(m_IconFooter)
 End If
 
 #If (Win64 <> 0) And (TWINBASIC = 0) Then
@@ -2680,6 +2779,18 @@ End If
 End Sub
 Public Sub SetSplitButton(idCustomButton As Long)
 nSplitButtonID = idCustomButton
+End Sub
+Public Function zzGetContentBase() As String
+'For NavigatePage: .Content as set, without the line breaks ShowDialog adds for a content-area control.
+zzGetContentBase = m_sContentBase
+End Function
+Public Sub zzSetShownContent(sText As String, ByVal bLink As Boolean)
+'For NavigatePage: the content this page is shown with, line breaks included, and whether it has a
+'link; the same m_sContent and bLinkAdjust ShowDialog leaves, which AddInputBox, AddComboBox and
+'AddDateTime position their controls by. m_sContentBase (.Content as set) is unchanged.
+m_sContent = sText
+uTDC.pszContent = StrPtr(m_sContent)
+bLinkAdjust = bLink
 End Sub
 Public Function zzGetSplitButton() As Long
 zzGetSplitButton = nSplitButtonID
@@ -2855,6 +2966,8 @@ With uTDC
     uTDC.pszCollapsedControlText = StrPtr(m_sColControl)
 '
     m_sContent = ""
+    m_sContentBase = ""
+    m_bContentPadding = False
     .pszContent = StrPtr(m_sContent)
 '
     m_sExpControl = ""
@@ -3377,7 +3490,7 @@ With uTDC2
     .nDefaultRadioButton = cTD.DefaultRadioButton
     
     sz(0) = cTD.CollapsedControlText
-    sz(1) = cTD.Content
+    sz(1) = cTD.zzGetContentBase() 'without the line breaks a ShowDialog of that page added; they're added below
     sz(2) = cTD.ExpandedControlText
     sz(3) = cTD.ExpandedInfo
     sz(4) = cTD.Footer
@@ -3413,11 +3526,16 @@ If ((.dwFlags And TDF_INPUT_BOX) And (cTD.InputAlign = TDIBA_Content)) Or _
                 'If (uTDC.dwFlags And TDF_SLIDER) Then 'double-break is mandatory for slider
                     If Right$(sz(1), 9) <> (vbCrLf & vbCrLf & " ") Then
                         sz(1) = sz(1) & vbCrLf & vbCrLf
+                        Dim bLink As Boolean
                         If (.dwFlags And TDF_ENABLE_HYPERLINKS) Then
-                            sz(1) = sz(1) & " "  '(link control requires a space or it ignores the double-break)
+                            bLink = (InStr(LCase$(sz(1)), "<a href") > 0) 'as ShowDialog does
+                            If bLink Then
+                                sz(1) = sz(1) & " "  '(link control requires a space or it ignores the double-break)
                                                            'Meanwhile, everything else gets thrown out of alignment, so ONLY add to link
+                            End If
                         End If
                         nBreaksAdded = 2
+                        cTD.zzSetShownContent sz(1), bLink 'its Add routines position the controls by these, as after ShowDialog
 '                        uTDC.pszContent = StrPtr(m_sContent)
                     End If
                 'End If
@@ -3470,12 +3588,12 @@ End If
     If (.dwFlags And TDF_USE_HICON_MAIN) Then
         .pszMainIcon = cTD.IconMain
     Else
-        .pszMainIcon = tdMakeIntResource(CLng(cTD.IconMain))
+        .pszMainIcon = CLng(cTD.IconMain)
     End If
     If (.dwFlags And TDF_USE_HICON_FOOTER) Then
         .pszFooterIcon = cTD.IconFooter
     Else
-        .pszFooterIcon = tdMakeIntResource(CLng(cTD.IconFooter))
+        .pszFooterIcon = CLng(cTD.IconFooter)
     End If
     'If m_cbMain = 0& Then m_cbMain = AddressOf ProcessCallback 'scb_SetCallbackAddr(5, 2)
     '.pfCallback = m_cbMain
@@ -3648,9 +3766,11 @@ Dim i As Long
         If himlCombo Then
             Call SendMessageW(hCombo, CBEM_SETIMAGELIST, 0, ByVal himlCombo)
         End If
-        For i = 0 To UBound(aComboItems)
-            CBX_InsertItem hCombo, aComboItems(i).sText, aComboItems(i).iImage, aComboItems(i).iOverlay, aComboItems(i).lpData
-        Next i
+        If (UBound(aComboItems) > 0) Or (aComboItems(0).sText <> "") Then 'slot 0 with no text is the empty-list marker, not an item
+            For i = 0 To UBound(aComboItems)
+                CBX_InsertItem hCombo, aComboItems(i).sText, aComboItems(i).iImage, aComboItems(i).iOverlay, aComboItems(i).lpData
+            Next i
+        End If
         If bCBInitValid Then
             Dim cbxi As COMBOBOXEXITEMW
             cbxi.Mask = CBEIF_IMAGE Or CBEIF_OVERLAY
@@ -4628,34 +4748,7 @@ Dim tP As POINTAPI
 GetClientRect hWnd, tR
 InvalidateRect hWnd, tR, 1
 End Sub
-Private Function CBX_InsertItem(hCB As LongPtr, sText As String, Optional iImage As Long = -1, Optional iOverlay As Long = -1, Optional lParam As LongPtr = 0, Optional iItem As Long = -1) As Long
-'DebugAppend "CBX_InsertItem " & sText & ", " & iImage
-Dim cbxi As COMBOBOXEXITEMW
 
-With cbxi
-    .Mask = CBEIF_TEXT Or CBEIF_LPARAM Or CBEIF_IMAGE Or CBEIF_SELECTEDIMAGE Or CBEIF_INDENT Or CBEIF_LPARAM
-    .cchTextMax = Len(sText)
-    .pszText = StrPtr(sText)
-    .iItem = iItem
-    .iImage = iImage
-    .iSelectedImage = iImage
-    .iOverlay = iOverlay
-    .lParam = lParam
-End With
-CBX_InsertItem = CLng(SendMessageW(hCB, CBEM_INSERTITEMW, 0, cbxi))
-End Function
-Private Function GetComboTextW(hEdit As LongPtr) As String
-Dim bytS() As Byte
-Dim ch As Long
-ch = CLng(SendMessageW(hEdit, WM_GETTEXTLENGTH, 0, ByVal 0&) * 2 + 1)
-ReDim Preserve bytS(ch)
-ch = CLng(SendMessageW(hEdit, WM_GETTEXT, ch, ByVal VarPtr(bytS(0)))) * 2 - 1
-If ch >= 0 Then
-    ReDim Preserve bytS(ch)
-End If
-GetComboTextW = CStr(bytS)
-
-End Function
 
 Private Function MakeSplitButton(hWnd As LongPtr) As Long
 'adds the drop down menu button to a command button
